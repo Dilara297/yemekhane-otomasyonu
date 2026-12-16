@@ -244,6 +244,7 @@ def menu_olustur(yemekhane_id, tarih, ogun_id, ogrenci_fiyati, personel_fiyati):
             VALUES (%s, %s, %s, %s, %s)
         """
         cursor.execute(sorgu, [yemekhane_id, tarih, ogun_id, ogrenci_fiyati, personel_fiyati])
+        return cursor.lastrowid
 
 
 def menu_guncelle(menu_id, ogrenci_fiyati, personel_fiyati):

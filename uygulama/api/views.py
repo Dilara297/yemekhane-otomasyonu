@@ -2,10 +2,11 @@ import bcrypt
 import uuid
 import json
 import datetime
+import logging
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-from django.db import utils
+from django.db import IntegrityError, utils
 from django_redis import get_redis_connection
 
 from .models import Kullanicilar, Menuler
@@ -13,6 +14,7 @@ from .permissions import YoneticiIzni
 from .serializers import KullaniciSerializer
 from . import repositories as repo
 
+logger = logging.getLogger(__name__)
 
 class LoginView(APIView):
     # Giriş işlemi kimlik doğrulama gerektirmediği için boş bırakıyoruz
@@ -20,7 +22,7 @@ class LoginView(APIView):
     permission_classes = []
 
     def post(self, request):
-        eposta = request.data.get('eposta')
+        eposta = (request.data.get('eposta') or '').strip()
         sifre = request.data.get('sifre')
 
         if not eposta or not sifre:
@@ -29,24 +31,24 @@ class LoginView(APIView):
         try:
             kullanici = repo.kullanici_getir_eposta(eposta)
         except Kullanicilar.DoesNotExist:
-            return Response({'hata': 'Kullanıcı bulunamadı.'}, status=status.HTTP_404_NOT_FOUND)
+            return Response({'hata': 'E-posta veya şifre hatalı.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+        if not kullanici.aktif or not bcrypt.checkpw(sifre.encode('utf-8'), kullanici.sifre_hash.encode('utf-8')):
+            return Response({'hata': 'E-posta veya şifre hatalı.'}, status=status.HTTP_401_UNAUTHORIZED)
 
         # Şifre eşleşiyorsa Redis'te 30 dakikalık oturum aç
-        if bcrypt.checkpw(sifre.encode('utf-8'), kullanici.sifre_hash.encode('utf-8')):
-            serializer = KullaniciSerializer(kullanici)
-            token = str(uuid.uuid4())
+        serializer = KullaniciSerializer(kullanici)
+        token = str(uuid.uuid4())
 
-            redis_conn = get_redis_connection("default")
-            redis_conn.set(f"oturum:{token}", kullanici.id, ex=1800)
+        redis_conn = get_redis_connection("default")
+        redis_conn.set(f"oturum:{token}", kullanici.id, ex=1800)
 
-            return Response({
-                'mesaj': 'Giriş başarılı',
-                'kullanici': serializer.data,
-                'rol': kullanici.rol,
-                'token': token
-            })
-        else:
-            return Response({'hata': 'Hatalı şifre.'}, status=status.HTTP_401_UNAUTHORIZED)
+        return Response({
+            'mesaj': 'Giriş başarılı',
+            'kullanici': serializer.data,
+            'rol': kullanici.rol,
+            'token': token
+        })
 
 
 class GununMenusuView(APIView):
@@ -196,7 +198,7 @@ class DegerlendirmeYapView(APIView):
         puan = request.data.get('puan')
         yorum = request.data.get('yorum', '')
 
-        if not all([menu_id, puan]):
+        if any(v is None or v == '' for v in [menu_id, puan]):
             return Response({'hata': 'Eksik parametre gönderildi.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if not repo.menu_kullanildi_mi(kullanici_id, menu_id):
@@ -208,8 +210,11 @@ class DegerlendirmeYapView(APIView):
         try:
             repo.degerlendirme_olustur(kullanici_id, menu_id, puan, yorum)
             return Response({'mesaj': 'Değerlendirmeniz başarıyla kaydedildi.'})
-        except Exception as e:
-            return Response({'hata': f'Hata Detayı: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
+        except IntegrityError:
+            return Response({'hata': 'Bu menüyü daha önce değerlendirdiniz.'}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            logger.exception('Değerlendirme kaydedilirken hata oluştu.')
+            return Response({'hata': 'Değerlendirme kaydedilemedi.'}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class YoneticiPaneliView(APIView):
@@ -225,21 +230,33 @@ class YoneticiPaneliView(APIView):
         ogrenci_fiyati = request.data.get('ogrenci_fiyati')
         personel_fiyati = request.data.get('personel_fiyati')
 
-        if not all([yemekhane_id, tarih, ogun_id, ogrenci_fiyati, personel_fiyati]):
+        if any(v is None or v == '' for v in [yemekhane_id, tarih, ogun_id, ogrenci_fiyati, personel_fiyati]):
             return Response({'hata': 'Eksik bilgi.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            repo.menu_olustur(yemekhane_id, tarih, ogun_id, ogrenci_fiyati, personel_fiyati)
-            return Response({'mesaj': 'Menü başarıyla oluşturuldu.'})
-        except Exception as e:
-            return Response({'hata': f'Sunucu hatası: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            menu_id = repo.menu_olustur(yemekhane_id, tarih, ogun_id, ogrenci_fiyati, personel_fiyati)
+            return Response(
+                {'mesaj': 'Menü başarıyla oluşturuldu.', 'menu_id': menu_id},
+                status=status.HTTP_201_CREATED
+            )
+        except IntegrityError:
+            return Response(
+                {'hata': 'Bu yemekhane, tarih ve öğün için zaten bir menü mevcut.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except Exception:
+            logger.exception('Menü oluşturulurken hata oluştu.')
+            return Response(
+                {'hata': 'Menü oluşturulurken beklenmeyen bir hata oluştu.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
     def put(self, request):
         menu_id = request.data.get('menu_id')
         ogrenci_fiyati = request.data.get('ogrenci_fiyati')
         personel_fiyati = request.data.get('personel_fiyati')
 
-        if not all([menu_id, ogrenci_fiyati, personel_fiyati]):
+        if any(v is None or v == '' for v in [menu_id, ogrenci_fiyati, personel_fiyati]):
             return Response({'hata': 'Eksik bilgi.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
@@ -253,8 +270,7 @@ class YoneticiPaneliView(APIView):
             return Response({'mesaj': 'Menü başarıyla güncellendi.'})
         except Menuler.DoesNotExist:
             return Response({'hata': 'Menü bulunamadı.'}, status=status.HTTP_404_NOT_FOUND)
-
-
+        
 class LogoutView(APIView):
     def post(self, request):
         token = request.auth
@@ -281,5 +297,8 @@ class ProfilAlerjenView(APIView):
         try:
             repo.kullanici_alerjenlerini_guncelle(kullanici_id, alerjen_idler)
             return Response({'mesaj': 'Alerjen tercihleriniz güncellendi.'})
-        except Exception as e:
-            return Response({'hata': f'Güncelleme hatası: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
+        except (ValueError, TypeError):
+            return Response({'hata': 'Geçersiz alerjen listesi.'}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            logger.exception('Alerjen tercihleri güncellenirken hata oluştu.')
+            return Response({'hata': 'Alerjen tercihleri güncellenemedi.'}, status=status.HTTP_400_BAD_REQUEST)
