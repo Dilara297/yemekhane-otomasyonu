@@ -45,16 +45,22 @@
     </div>
 
     <script>
-        const kullaniciId = localStorage.getItem('kullanici_id');
-        
-        if (!kullaniciId) {
+        const token = localStorage.getItem('token');
+
+        if (!token) {
             window.location.href = 'index.html';
+        }
+
+        function authHeaders(jsonMu = false) {
+            const h = { 'Authorization': `Bearer ${token}` };
+            if (jsonMu) h['Content-Type'] = 'application/json';
+            return h;
         }
 
         function verileriGetir() {
             const kutu = document.getElementById('gecmisKutusu');
             
-            fetch(`/api/bakiye/gecmis/?kullanici_id=${kullaniciId}`)
+            fetch('/api/bakiye/gecmis/', { headers: authHeaders() })
             .then(res => res.json())
             .then(data => {
                 kutu.innerHTML = '';
@@ -103,8 +109,8 @@
 
             fetch('/api/bakiye/yukle/', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ kullanici_id: kullaniciId, tutar: tutar })
+                headers: authHeaders(true),
+                body: JSON.stringify({ tutar: tutar })
             })
             .then(res => res.json())
             .then(data => {
@@ -132,7 +138,7 @@
                 localStorage.clear();
                 window.location.href = 'index.html';
             });
-});
+        });
     </script>
 </body>
 </html>

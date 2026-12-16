@@ -51,7 +51,7 @@
         const token = localStorage.getItem('token');
 
         // Giriş yapılmamışsa giriş sayfasına yönlendir
-        if (!kullaniciId) {
+        if (!token) {
             window.location.href = 'index.html';
         }
 
@@ -67,7 +67,7 @@
         document.addEventListener('DOMContentLoaded', () => {
             const listeKutusu = document.getElementById('alerjenListesi');
 
-            fetch(`/api/profil/alerjenler/?kullanici_id=${kullaniciId}`, {
+           fetch('/api/profil/alerjenler/', {
                 headers: authHeaders()
             })
             .then(res => res.json())
@@ -110,7 +110,6 @@
                 method: 'POST',
                 headers: authHeaders(true),
                 body: JSON.stringify({
-                    kullanici_id: kullaniciId,
                     alerjen_idler: secilenler
                 })
             })

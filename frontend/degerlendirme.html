@@ -60,10 +60,16 @@
     </div>
 
     <script>
-        const kullaniciId = localStorage.getItem('kullanici_id');
-        
+        const token = localStorage.getItem('token');
+
         // Kullanıcı giriş yapmamışsa anasayfaya yönlendir
-        if (!kullaniciId) window.location.href = 'index.html';
+        if (!token) window.location.href = 'index.html';
+
+        function authHeaders(jsonMu = false) {
+            const h = { 'Authorization': `Bearer ${token}` };
+            if (jsonMu) h['Content-Type'] = 'application/json';
+            return h;
+        }
 
         // Son 7 günün menülerini çekip listeye ekleyen fonksiyon
         function menuleriGetir() {
@@ -80,7 +86,7 @@
 
             menuSelect.innerHTML = '<option value="">Menüler Yükleniyor...</option>';
 
-            fetch(`/api/menu/haftalik/?yemekhane_id=${yhId}&baslangic=${baslangic}&bitis=${bitis}`)
+            fetch(`/api/menu/haftalik/?yemekhane_id=${yhId}&baslangic=${baslangic}&bitis=${bitis}`, { headers: authHeaders() })
             .then(res => res.json())
             .then(data => {
                 menuSelect.innerHTML = '';
@@ -92,11 +98,11 @@
                 // Menüleri tarihe göre ters sırala (en yeniler en üstte görünsün)
                 data.sort((a, b) => new Date(b.tarih) - new Date(a.tarih));
 
-               data.forEach(m => {
-                // API'den id mi yoksa menu_id mi döndüğünü yakalamak için ikisini de kontrol ediyoruz
-                const gercekId = m.id || m.menu_id; 
-                menuSelect.innerHTML += `<option value="${gercekId}">${m.tarih} - ${m.ogun}</option>`;
-            });
+                data.forEach(m => {
+                    // API'den id mi yoksa menu_id mi döndüğünü yakalamak için ikisini de kontrol ediyoruz
+                    const gercekId = m.id || m.menu_id; 
+                    menuSelect.innerHTML += `<option value="${gercekId}">${m.tarih} - ${m.ogun}</option>`;
+                });
             })
             .catch(err => {
                 menuSelect.innerHTML = '<option value="">Bağlantı hatası oluştu</option>';
@@ -117,9 +123,8 @@
             // POST isteği ile veritabanına yaz
             fetch('/api/degerlendirme/', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: authHeaders(true),
                 body: JSON.stringify({
-                    kullanici_id: kullaniciId,
                     menu_id: menuId,
                     puan: parseInt(puan),
                     yorum: yorum

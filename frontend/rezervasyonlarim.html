@@ -39,7 +39,7 @@
         const kullaniciId = localStorage.getItem('kullanici_id');
         const token = localStorage.getItem('token');
         
-        if (!kullaniciId) {
+        if (!token) {
             window.location.href = 'index.html';
         }
 
@@ -55,7 +55,7 @@
         function rezervasyonlariGetir() {
             const kutu = document.getElementById('listeKutusu');
             
-            fetch(`/api/rezervasyonlarim/?kullanici_id=${kullaniciId}`, {
+            fetch('/api/rezervasyonlarim/', {
                 headers: authHeaders()
             })
             .then(res => res.json())
@@ -108,7 +108,7 @@
             fetch('/api/rezervasyon/iptal/', {
                 method: 'POST',
                 headers: authHeaders(true),
-                body: JSON.stringify({ kullanici_id: kullaniciId, rezervasyon_id: rezId })
+                body: JSON.stringify({ rezervasyon_id: rezId })
             })
             .then(res => res.json())
             .then(data => {

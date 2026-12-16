@@ -48,6 +48,19 @@
     </div>
 
     <script>
+        const token = localStorage.getItem('token');
+        const kullaniciRol = localStorage.getItem('kullanici_rol');
+
+        if (!token || kullaniciRol !== 'yonetici') {
+            window.location.href = 'index.html';
+        }
+
+        function authHeaders(jsonMu = false) {
+            const h = { 'Authorization': `Bearer ${token}` };
+            if (jsonMu) h['Content-Type'] = 'application/json';
+            return h;
+        }
+
         // Çıkış yapıldığında Redis'teki oturumu silip tarayıcı belleğini temizler
         document.getElementById('btn-cikis').addEventListener('click', function() {
             const aktifToken = localStorage.getItem('token');
@@ -69,7 +82,7 @@
 
             fetch('/api/yonetici/menu/', {
                 method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
+                headers: authHeaders(true),
                 body: JSON.stringify(veriler)
             })
             .then(res => res.json())
@@ -80,7 +93,7 @@
 
         // 2. İstatistikleri Getirme İsteği (GET)
         document.getElementById('btn-getir').addEventListener('click', function() {
-            fetch('/api/yonetici/menu/')
+            fetch('/api/yonetici/menu/', { headers: authHeaders() })
             .then(res => res.json())
             .then(data => {
                 const listeDiv = document.getElementById('istatistik-liste');
@@ -107,7 +120,7 @@
 
             fetch('/api/yonetici/menu/', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: authHeaders(true),
                 body: JSON.stringify(veriler)
             })
             .then(res => res.json())

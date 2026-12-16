@@ -68,7 +68,7 @@
 
         document.addEventListener('DOMContentLoaded', () => {
             // Oturum kontrolü: giriş yapılmamışsa index.html'e yönlendir
-            if (!kullaniciId) {
+            if (!token) {
                 window.location.href = 'index.html';
                 return;
             }
@@ -108,7 +108,7 @@
             if (token) headers['Authorization'] = `Bearer ${token}`;
 
             // Alerjen eşleştirmesi yapılabilmesi için kullanici_id parametresini de ekliyoruz
-            fetch(`/api/menu/?yemekhane_id=${yemekhane_id}&ogun_id=${ogun_id}&tarih=${bugun}&kullanici_id=${kullaniciId}`, {
+            fetch(`/api/menu/?yemekhane_id=${yemekhane_id}&ogun_id=${ogun_id}&tarih=${bugun}`, {
                 headers: headers
             })
             .then(response => {

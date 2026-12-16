@@ -53,7 +53,7 @@
         const kullaniciRol = localStorage.getItem('kullanici_rol');
         const token = localStorage.getItem('token');
 
-        if (!kullaniciId) {
+        if (!token) {
             window.location.href = 'index.html';
         }
 
@@ -151,7 +151,6 @@
                 method: 'POST',
                 headers: authHeaders(true),
                 body: JSON.stringify({
-                    kullanici_id: kullaniciId,
                     menu_id: menuId,
                     porsiyon: porsiyon
                 })
