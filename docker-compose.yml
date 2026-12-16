@@ -32,6 +32,9 @@ x-uygulama-ortam: &uygulama-ortam
   DB_SIFRE: Uyg_2026
   REDIS_HOST: redis
   REDIS_PORT: "6379"
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-insecure-key-change-in-env}
+  DJANGO_DEBUG: ${DJANGO_DEBUG:-False}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,uygulama}
 
 services:
 
