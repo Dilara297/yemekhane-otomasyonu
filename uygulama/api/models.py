@@ -47,6 +47,10 @@ class Kullanicilar(models.Model):
     aktif = models.IntegerField()
     olusturma = models.DateTimeField()
 
+    @property
+    def is_authenticated(self):
+        return True
+    
     class Meta:
         managed = False
         db_table = 'kullanicilar'

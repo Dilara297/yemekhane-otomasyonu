@@ -9,6 +9,7 @@ from django.db import utils
 from django_redis import get_redis_connection
 
 from .models import Kullanicilar, Menuler
+from .permissions import YoneticiIzni
 from .serializers import KullaniciSerializer
 from . import repositories as repo
 
@@ -53,9 +54,7 @@ class GununMenusuView(APIView):
         yemekhane_id = request.query_params.get('yemekhane_id')
         tarih = request.query_params.get('tarih')
         ogun_id = request.query_params.get('ogun_id')
-        kullanici_id = request.query_params.get('kullanici_id') or (
-            request.user.id if request.user and request.user.is_authenticated else None
-        )
+        kullanici_id = request.user.id
 
         if not all([yemekhane_id, tarih, ogun_id]):
             return Response({'hata': 'yemekhane_id, tarih ve ogun_id gerekli.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -84,7 +83,7 @@ class GununMenusuView(APIView):
             redis_conn.set(redis_anahtari, json.dumps(sonuc_dict), ex=kalan_saniye)
 
         # AŞAMA 4: Kullanıcının alerjenleriyle eşleşen yemeklere uyarı eklenir
-        kullanici_alerjen_map = repo.kullanici_alerjen_haritasi_getir(kullanici_id) if kullanici_id else {}
+        kullanici_alerjen_map = repo.kullanici_alerjen_haritasi_getir(kullanici_id)
 
         for yemek in sonuc_dict.get('yemekler', []):
             yemek_alerjen_idleri = yemek.get('alerjen_idler', [])
@@ -97,12 +96,12 @@ class GununMenusuView(APIView):
 
 class RezervasyonYapView(APIView):
     def post(self, request):
-        kullanici_id = request.data.get('kullanici_id')
+        kullanici_id = request.user.id
         menu_id = request.data.get('menu_id')
         porsiyon = request.data.get('porsiyon', 'tam')
 
-        if not kullanici_id or not menu_id:
-            return Response({'hata': 'kullanici_id ve menu_id gereklidir.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not menu_id:
+            return Response({'hata': 'menu_id gereklidir.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             row = repo.sp_rezervasyon_yap_cagir(kullanici_id, menu_id, porsiyon)
@@ -123,11 +122,11 @@ class RezervasyonYapView(APIView):
 
 class RezervasyonIptalView(APIView):
     def post(self, request):
-        kullanici_id = request.data.get('kullanici_id')
+        kullanici_id = request.user.id
         rezervasyon_id = request.data.get('rezervasyon_id')
 
-        if not kullanici_id or not rezervasyon_id:
-            return Response({'hata': 'kullanici_id ve rezervasyon_id gereklidir.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not rezervasyon_id:
+            return Response({'hata': 'rezervasyon_id gereklidir.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             row = repo.sp_rezervasyon_iptal_cagir(kullanici_id, rezervasyon_id)
@@ -158,21 +157,17 @@ class HaftalikMenuView(APIView):
 
 class RezervasyonlarimView(APIView):
     def get(self, request):
-        kullanici_id = request.query_params.get('kullanici_id')
-
-        if not kullanici_id:
-            return Response({'hata': 'kullanici_id gerekli.'}, status=status.HTTP_400_BAD_REQUEST)
-
+        kullanici_id = request.user.id
         return Response(repo.kullanici_rezervasyonlari_getir(kullanici_id))
 
 
 class BakiyeYukleView(APIView):
     def post(self, request):
-        kullanici_id = request.data.get('kullanici_id')
+        kullanici_id = request.user.id
         tutar = request.data.get('tutar')
 
-        if not kullanici_id or not tutar:
-            return Response({'hata': 'kullanici_id ve tutar gereklidir.'}, status=status.HTTP_400_BAD_REQUEST)
+        if tutar is None or tutar == '':
+            return Response({'hata': 'tutar gereklidir.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             row = repo.sp_bakiye_yukle_cagir(kullanici_id, tutar)
@@ -190,21 +185,18 @@ class BakiyeYukleView(APIView):
 
 class BakiyeGecmisiView(APIView):
     def get(self, request):
-        kullanici_id = request.query_params.get('kullanici_id')
-        if not kullanici_id:
-            return Response({'hata': 'kullanici_id gerekli.'}, status=status.HTTP_400_BAD_REQUEST)
-
+        kullanici_id = request.user.id
         return Response(repo.bakiye_gecmisi_getir(kullanici_id))
 
 
 class DegerlendirmeYapView(APIView):
     def post(self, request):
-        kullanici_id = request.data.get('kullanici_id')
+        kullanici_id = request.user.id
         menu_id = request.data.get('menu_id')
         puan = request.data.get('puan')
         yorum = request.data.get('yorum', '')
 
-        if not all([kullanici_id, menu_id, puan]):
+        if not all([menu_id, puan]):
             return Response({'hata': 'Eksik parametre gönderildi.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if not repo.menu_kullanildi_mi(kullanici_id, menu_id):
@@ -221,6 +213,8 @@ class DegerlendirmeYapView(APIView):
 
 
 class YoneticiPaneliView(APIView):
+    permission_classes = [YoneticiIzni]
+
     def get(self, request):
         return Response(repo.yonetici_menu_ozeti_getir())
 
@@ -263,23 +257,17 @@ class YoneticiPaneliView(APIView):
 
 class LogoutView(APIView):
     def post(self, request):
-        auth_header = request.headers.get('Authorization')
-        if auth_header:
-            try:
-                token = auth_header.split(' ')[1]
-                redis_conn = get_redis_connection("default")
-                redis_conn.delete(f"oturum:{token}")
-            except IndexError:
-                pass
+        token = request.auth
+        if token:
+            redis_conn = get_redis_connection("default")
+            redis_conn.delete(f"oturum:{token}")
 
         return Response({'mesaj': 'Başarıyla çıkış yapıldı.'})
 
 
 class ProfilAlerjenView(APIView):
     def get(self, request):
-        kullanici_id = request.query_params.get('kullanici_id')
-        if not kullanici_id:
-            return Response({'hata': 'kullanici_id gerekli.'}, status=status.HTTP_400_BAD_REQUEST)
+        kullanici_id = request.user.id
 
         return Response({
             'tum_alerjenler': repo.tum_alerjenleri_getir(),
@@ -287,11 +275,8 @@ class ProfilAlerjenView(APIView):
         })
 
     def post(self, request):
-        kullanici_id = request.data.get('kullanici_id')
+        kullanici_id = request.user.id
         alerjen_idler = request.data.get('alerjen_idler', [])
-
-        if not kullanici_id:
-            return Response({'hata': 'kullanici_id gerekli.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             repo.kullanici_alerjenlerini_guncelle(kullanici_id, alerjen_idler)
