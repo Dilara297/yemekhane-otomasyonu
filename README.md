@@ -1,223 +1,140 @@
-# Yemekhane Otomasyonu · Başlangıç Paketi
-
-Web Teknolojileri dönem ödevinin hazır altyapısı. Veritabanı şeması, örnek veri, kaynak-replika
-replikasyonu, Redis ve Apache tek komutla çalışır. Sizin yazacağınız kısım **uygulama servisi ve arayüzdür**.
-
-## Hızlı başlangıç
-
-Gerekenler: Docker Desktop (Windows/macOS) ya da Docker Engine + Compose v2 (Linux), Git.
-
-```bash
-git clone <kendi-deponuz>
-cd yemekhane-baslangic
-docker compose up -d
-docker compose ps -a
+# Yemekhane Otomasyonu
+ 
+Üniversite yemekhanesi için menü görüntüleme, rezervasyon, bakiye yönetimi ve değerlendirme işlemlerini sağlayan web uygulaması. Konya Teknik Üniversitesi **Web Teknolojileri** dersi dönem ödevi olarak geliştirildi.
+ 
+Ödevle birlikte hazır bir başlangıç paketi verildi: veritabanı şeması (12 tablo, 3 view, 4 stored procedure), örnek veri, MySQL kaynak–replika kurulumu, Redis, Apache ve `docker-compose.yml`. Bu repodaki uygulama katmanı bu altyapının üzerine yazıldı.
+ 
+## Bu projede geliştirdiklerim
+ 
+- `uygulama/` altındaki **Django REST Framework API'si** (12 uç nokta)
+- `views → repositories → stored procedure` katmanlı yapı
+- **Redis ile oturum yönetimi:** bcrypt ile giriş, Redis'te tutulan token, 30 dakikalık kayan süre (her istekte yenilenir)
+- **Redis ile menü önbellekleme:** anahtar `menu:{yemekhane_id}:{tarih}:{ogun_id}`, süre gece yarısına kadar, yönetici menüyü güncelleyince önbellek silinir
+- **Okuma/yazma ayrımı:** `core/db_router.py` okuma sorgularını replikaya, yazmaları kaynak veritabanına yönlendirir
+- Rol tabanlı yetkilendirme, IDOR koruması ve birim testleri (`uygulama/api/tests.py`)
+- `frontend/` altında saf HTML, CSS ve JavaScript ile mobil uyumlu arayüz (8 sayfa)
+- **4. aşama değişikliği** (`db/init/04_degisiklik.sql`): yarım porsiyon rezervasyonu, alerjen tercihi ve uyarısı
+ 
+## Mimari
+ 
 ```
-
-İlk açılış 1–2 dakika sürer (MySQL kurulumu + örnek veri + replika kopyası). Beklenen durum:
-
-| Servis | Beklenen |
-|---|---|
-| mysql-primary | `Up (healthy)` |
-| mysql-replica | `Up (healthy)` |
-| redis | `Up (healthy)` |
-| frontend | `Up (healthy)` |
-| replica-setup | `Exited (0)` — işini yapıp çıkar, bu normaldir |
-
-`replica-setup` yalnızca `docker compose ps -a` ile görünür (`-a` olmadan çıkmış container'lar listelenmez).
-
-Tarayıcıda: <http://localhost:8080>
-
-## Klasör yapısı
-
+Tarayıcı ──► frontend (Apache, :8080) ──► uygulama (Django/DRF)
+                                             │        │
+                                  yazma      │        │   oturum + menü önbelleği
+                                             ▼        ▼
+                                     mysql-primary   redis
+                                             │
+                                  replikasyon│  okuma
+                                             ▼
+                                      mysql-replica
 ```
-docker-compose.yml        servisler; uygulama servisi yorum satırında
-db/init/01_sema.sql       12 tablo, 3 view, 4 stored procedure
-db/init/02_ornek_veri.sql 30 kullanıcı, 52 yemek, 84 menü, ~365 rezervasyon
-db/replica-setup.sh       replikayı bir kez kurar ve salt okunur yapar
-apache/                   Apache 2.4 imajı ve yönlendirme ayarı (MVC / Web API)
-frontend/                 Apache'nin sunduğu HTML/CSS (css/temel.css başlangıç stilleri)
-```
-
-`db/init` içindeki dosyalar **yalnızca veritabanı ilk kez oluşturulurken** çalışır. Sonradan
-değiştirirseniz etkisini görmek için `docker compose down -v` ile sıfırlamanız gerekir.
-
-## Bağlantı bilgileri
-
-Container'lar birbirine **servis adı ve iç port** ile bağlanır. Dış portlar (3307, 3308) yalnızca
-kendi bilgisayarınızdaki araçlar (DBeaver, MySQL Workbench, terminal) içindir.
-
-| | Uygulamadan (container içi) | Bilgisayarınızdan |
-|---|---|---|
-| Yazma (kaynak) | `mysql-primary:3306` | `localhost:3307` |
-| Okuma (replika) | `mysql-replica:3306` | `localhost:3308` |
-| Redis | `redis:6379` | `localhost:6379` |
-| Web | — | `localhost:8080` |
-
-| Hesap | Kullanıcı | Şifre |
-|---|---|---|
-| Uygulama | `yemekhane_app` | `Uyg_2026` |
-| Yönetim (root) | `root` | `yemekhane_kok` |
-| Replikasyon | `repl` | `Repl_2026` |
-
-Veritabanı adı: `yemekhane`. Bu şifreler ders ortamı içindir; gerçek bir sistemde koda yazılmaz.
-
-## Test hesapları
-
-Tüm kullanıcıların şifresi **`Yemek2026!`** (bcrypt, `$2a$`, cost 10).
-
+ 
+Docker Compose servisleri: `mysql-primary`, `mysql-replica`, `replica-setup`, `redis`, `frontend`, `uygulama`.
+ 
+## Kurulum
+ 
+Gereksinim: Docker ve Docker Compose.
+ 
+1. Repoyu klonla ve ortam değişkenleri için örnek dosyayı kopyala:
+ 
+   ```bash
+   git clone https://github.com/Dilara297/yemekhane-otomasyonu.git
+   cd yemekhane-otomasyonu
+   cp .env.example .env   # İsteğe bağlı: kendi DJANGO_SECRET_KEY değerini yazabilirsin
+   ```
+ 
+   `.env` içinde `DJANGO_SECRET_KEY`, `DJANGO_DEBUG` ve `DJANGO_ALLOWED_HOSTS` bulunur. `.env` Git'e eklenmez. Dosya yoksa geliştirme için güvenli olmayan varsayılan bir anahtar kullanılır ve `DEBUG` kapalı gelir.
+ 
+2. Servisleri başlat:
+ 
+   ```bash
+   docker compose up -d --build
+   ```
+ 
+Uygulama `http://localhost:8080` adresinde açılır. İlk açılışta veritabanı şeması ve örnek veri otomatik yüklenir, replika bağlantısı `replica-setup` servisiyle kurulur.
+ 
+Başka bir cihazdan (telefon vb.) bilgisayarının IP adresiyle açacaksan, IP adresini `.env` içindeki `DJANGO_ALLOWED_HOSTS` listesine ekle.
+ 
+Port eşlemeleri: frontend `8080`, MySQL kaynak `3307`, MySQL replika `3308`, Redis `6379`.
+ 
+### Örnek hesaplar
+ 
+Tüm örnek kullanıcıların şifresi `Yemek2026!` (başlangıç paketindeki örnek veri).
+ 
 | E-posta | Rol | Not |
 |---|---|---|
-| leyla.arslan@kampus.edu.tr | yönetici | yönetici paneli için |
-| murat.kaya@kampus.edu.tr | personel | personel fiyatı |
-| ayse.demir@ogr.kampus.edu.tr | öğrenci | bakiyesi 12,50 TL — "Bakiye yetersiz." hatasını denemek için |
-| mehmet.yildiz@ogr.kampus.edu.tr | öğrenci | normal bakiye |
-
-Diğer kullanıcılar: `SELECT eposta, rol, bakiye FROM kullanicilar;`
-
-**Tarihler kurulum gününe göre üretilir.** Menüler kurulumdan 7 gün önce başlar, 6 gün sonrasına
-kadar uzanır. Haftalar sonra yeni menü kalmadıysa yönetici panelinden menü ekleyin ya da
-`docker compose down -v && docker compose up -d` ile veriyi bugüne göre yeniden üretin.
-
-## Veritabanı
-
-### Tablolar ve kurallar
-
-| Tablo | Kural |
-|---|---|
-| `kullanicilar` | `bakiye >= 0` (CHECK); `ogrenci_no` yalnızca öğrencide dolu (CHECK) |
-| `yemekhaneler` | kapasite, menü başına rezervasyon sınırıdır (Merkez 400, Mühendislik 60) |
-| `ogunler` | `son_saat`: rezervasyon/iptal son saati; `servis_baslangic/bitis`: turnike aralığı |
-| `menuler` | yemekhane + tarih + öğün başına tek menü; öğrenci ve personel fiyatı ayrı (yönetici personel fiyatı öder) |
-| `rezervasyonlar` | kişi başına menü başına tek kayıt; iptal edilen kayıt yeniden rezervasyonda tekrar `aktif` olur |
-| `bakiye_hareketleri` | `tutar` işaretlidir: yükleme/iade `+`, rezervasyon `−`. Her zaman `bakiye = SUM(tutar)` |
-| `degerlendirmeler` | kişi başına menü başına tek oy, 1–5. "Yalnızca kullanılmış menü" kontrolü uygulamanındır |
-
-### View'lar
-
-- `v_menu_detay` — menüdeki her yemek için bir satır: yemekhane, öğün, `rezervasyon_son`, fiyatlar,
-  yemek, kategori, `kategori_sira`, kalori, vejetaryen, `alerjenler` (ad listesi), `alerjen_idler`.
-  Toplam kaloriyi uygulama toplar. Sıralama: `ORDER BY kategori_sira, yemek`.
-- `v_menu_doluluk` — menü başına `kapasite`, `rezerve`, `bos_yer`, `doluluk_yuzde`, `rezervasyon_son`.
-- `v_menu_puan` — menü başına `oy_sayisi`, `ortalama_puan` (oy yoksa NULL).
-
-### Stored procedure'ler
-
-Para hareketi yapan işlemleri veri katmanında SQL ile yeniden yazmayın; bu yordamları çağırın.
-
-| Yordam | Parametreler | Başarıda dönen tek satır |
+| leyla.arslan@kampus.edu.tr | yönetici | Yönetici paneli için |
+| murat.kaya@kampus.edu.tr | personel | Personel fiyatı |
+| ayse.demir@ogr.kampus.edu.tr | öğrenci | Bakiye 12,50 TL, "Bakiye yetersiz." hatasını denemek için |
+| mehmet.yildiz@ogr.kampus.edu.tr | öğrenci | Normal bakiye |
+ 
+## API
+ 
+Giriş hariç tüm uçlar `Authorization: Bearer <token>` başlığı ister. Token yoksa veya geçersizse `401`, yetkisi yetmeyen rol için `403` döner. İşlemi yapan kullanıcı her zaman token'dan (`request.user.id`) alınır, istek gövdesindeki kullanıcı bilgisi dikkate alınmaz.
+ 
+| Uç nokta | Açıklama | Yetki |
 |---|---|---|
-| `sp_rezervasyon_yap` | `kullanici_id, menu_id` | `rezervasyon_id, ucret, bakiye` |
-| `sp_rezervasyon_iptal` | `kullanici_id, rezervasyon_id` | `rezervasyon_id, iade, bakiye` |
-| `sp_bakiye_yukle` | `kullanici_id, tutar` (10–1000 TL) | `hareket_id, bakiye` |
-| `sp_turnike_gecis` | `kullanici_id, yemekhane_id, zaman` | `rezervasyon_id, menu_id, ogun` |
-
-Sözleşme:
-
-- Her yordam kendi transaction'ını açar ve kapatır. **Çağrıyı ayrıca BEGIN/COMMIT içine almayın**,
-  autocommit açıkken `CALL` edin.
-- Hata durumunda `SQLSTATE 45000` (MySQL hata kodu **1644**) ve Türkçe mesaj döner. Mesajı
-  değiştirmeden arayüze iletin. Olası mesajlar: `Bakiye yetersiz.`, `Bu menü için rezervasyon süresi doldu.`,
-  `Bu menü için zaten rezervasyonunuz var.`, `Yemekhane kapasitesi dolu.`, `Rezervasyon bulunamadı.`,
-  `Yalnızca aktif rezervasyonlar iptal edilebilir.`, `Bu rezervasyon için iptal süresi doldu.`,
-  `Yükleme tutarı 10 ile 1000 TL arasında olmalıdır.`, `Kullanıcı bulunamadı.`, `Menü bulunamadı.`
-- CHECK kısıtı ihlali (hata kodu 3819) bir programlama hatasıdır, kullanıcıya ham haliyle gösterilmez.
-- `sp_turnike_gecis` için `zaman` NULL ise şu an kullanılır. Kullanılmış rezervasyon üretmek
-  (örneğin değerlendirme ekranını denemek) için belirli bir an verebilirsiniz:
-
-```sql
-CALL sp_turnike_gecis(7, 1, CONCAT(CURDATE(), ' 12:15:00'));
-```
-
-Yordamlar yazma işlemidir; **kaynakta** (`mysql-primary`) çağrılır.
-
-## Uygulama servisini ekleme (Aşama 2)
-
-1. Kodunuzu ve `Dockerfile`'ı `uygulama/` klasörüne koyun. Uygulama container içinde **8000**
-   portunu dinlesin (farklıysa `docker-compose.yml` içindeki `UYGULAMA_ADRES`'i değiştirin).
-2. `docker-compose.yml` sonundaki `uygulama:` bloğunun yorumlarını kaldırın.
-3. Uygulama bağlantı bilgilerini ortam değişkenlerinden okusun:
-   `DB_YAZMA_HOST`, `DB_OKUMA_HOST`, `DB_PORT`, `DB_ADI`, `DB_KULLANICI`, `DB_SIFRE`, `REDIS_HOST`, `REDIS_PORT`.
-4. Apache modunu seçin: `frontend` servisinde `command: ["httpd-foreground", "-D", "WEBAPI"]`
-   - **WEBAPI**: `/api/...` uygulamaya gider, geri kalanı `frontend/` klasöründen sunulur.
-     Uygulamanızın yolları `/api/` ile başlamalıdır.
-   - **MVC**: `/css/`, `/img/`, `/js/`, `/hata/` Apache'den, geri kalan her şey uygulamadan gelir.
-5. `docker compose up -d --build`
-
-Uygulama henüz yoksa ya da çökmüşse Apache `frontend/hata/503.html` sayfasını gösterir.
-
-## Doğrulama komutları (Aşama 1)
-
+| `POST /api/giris/` | E-posta ve şifre ile giriş, token döner | Herkes |
+| `POST /api/cikis/` | Oturumu sonlandırır | Giriş yapmış kullanıcı |
+| `GET /api/menu/` | Günün menüsü | Giriş yapmış kullanıcı |
+| `GET /api/menu/haftalik/` | Haftalık menü | Giriş yapmış kullanıcı |
+| `POST /api/rezervasyon/yap/` | Rezervasyon yapar (tam veya yarım porsiyon) | Giriş yapmış kullanıcı |
+| `POST /api/rezervasyon/iptal/` | Kendi rezervasyonunu iptal eder | Giriş yapmış kullanıcı |
+| `GET /api/rezervasyonlarim/` | Kullanıcının rezervasyonları | Giriş yapmış kullanıcı |
+| `POST /api/bakiye/yukle/` | Bakiye yükler | Giriş yapmış kullanıcı |
+| `GET /api/bakiye/gecmis/` | Bakiye hareketleri | Giriş yapmış kullanıcı |
+| `POST /api/degerlendirme/` | Yemek değerlendirmesi | Giriş yapmış kullanıcı |
+| `GET/POST/PUT /api/yonetici/menu/` | Menü yönetimi | Yalnızca yönetici |
+| `GET/POST /api/profil/alerjenler/` | Alerjen tercihleri | Giriş yapmış kullanıcı |
+ 
+## Güvenlik modeli
+ 
+- `SECRET_KEY`, `DEBUG` ve `ALLOWED_HOSTS` ortam değişkenlerinden okunur; `DEBUG` varsayılan olarak kapalıdır.
+- Giriş hatasında kullanıcı yok, şifre yanlış ve pasif hesap durumları aynı mesajı döner. İç hata detayları istemciye gönderilmez, sunucu loguna yazılır.
+- `REST_FRAMEWORK` varsayılan izin sınıfı `IsAuthenticated`; açık olan tek uç giriştir.
+- Yönetici uçları `YoneticiIzni` sınıfıyla `rol == 'yonetici'` kontrolü yapar.
+- Şifreler bcrypt ile saklanır. Token'lar Redis'te tutulur, hesap `aktif` değilse reddedilir.
+ 
+## Testler
+ 
+`uygulama/api/tests.py` içinde 9 DRF testi bulunur. Kapsadıkları: token olmadan 401, geçersiz token 401, öğrencinin yönetici ucuna erişememesi (403), yöneticinin erişebilmesi, istek gövdesindeki `kullanici_id`'nin yok sayılması, aynı giriş hata mesajı, sıfır fiyatlı menü ve iç hata detaylarının istemciye sızmaması. Testler veritabanı ve Redis'i taklit eder; canlı veritabanına dokunmadan hızlıca çalışır.
+ 
 ```bash
-# Tüm servislerin durumu
-docker compose ps -a
-
-# Replikasyon durumu: Replica_IO_Running ve Replica_SQL_Running "Yes" olmalı
-docker compose exec mysql-replica mysql -uroot -pyemekhane_kok -e "SHOW REPLICA STATUS\G"
-
-# Kaynakta bakiye yükle, replikada gör
-docker compose exec mysql-primary mysql -uyemekhane_app -pUyg_2026 yemekhane -e "CALL sp_bakiye_yukle(7, 100)"
-docker compose exec mysql-replica mysql -uyemekhane_app -pUyg_2026 yemekhane -e "SELECT id, bakiye FROM kullanicilar WHERE id = 7"
-
-# Replikaya yazma denemesi: read-only hatası beklenir (ERROR 1290)
-docker compose exec mysql-replica mysql -uyemekhane_app -pUyg_2026 yemekhane -e "CALL sp_bakiye_yukle(7, 50)"
-
-# Replika durdurulup başlatıldığında aradaki değişiklikleri yakalar
-docker compose stop mysql-replica
-docker compose exec mysql-primary mysql -uyemekhane_app -pUyg_2026 yemekhane -e "CALL sp_bakiye_yukle(7, 200)"
-docker compose start mysql-replica
-docker compose exec mysql-replica mysql -uyemekhane_app -pUyg_2026 yemekhane -e "SELECT id, bakiye FROM kullanicilar WHERE id = 7"
-
-# Redis
-docker compose exec redis redis-cli ping
+docker compose exec uygulama python manage.py test api -v 2
 ```
-
-Windows PowerShell'de de aynı komutlar çalışır. Komut çıktılarını rapora eklerken parolayı
-komut satırına yazdığınız için çıkan uyarı satırını önemsemeyin.
-
-## Migration (Aşama 4)
-
-`04_degisiklik.sql` dosyasını `db/init/` klasörüne koyun. Böylece depoyu sıfırdan kuran biri
-(`docker compose up -d`) değişikliği otomatik alır. Çalışan sistemde ise kaynağa elle uygulayın:
-
-```bash
-docker compose exec -T mysql-primary mysql -uroot -pyemekhane_kok yemekhane < db/init/04_degisiklik.sql
+ 
+## Replikasyon gecikmesi
+ 
+Okuma sorguları replikaya gittiği için, yazma ile replikaya yansıma arasında kısa bir gecikme olabilir. Bu yüzden rezervasyondan hemen sonra gösterilen güncel bakiye kaynak veritabanından okunur.
+ 
+## 4. aşama: yarım porsiyon ve alerjen
+ 
+`db/init/04_degisiklik.sql` şunları ekler:
+ 
+- `rezervasyonlar.porsiyon` alanı (`ENUM('tam','yarim')`)
+- `kullanici_alerjenleri` tablosu
+- Güncellenen `sp_rezervasyon_yap`: yarım porsiyon fiyatı tam fiyatın %60'ı, kahvaltıda yarım porsiyon seçilemez
+- Günün menüsü uç noktası, kullanıcının alerjenleriyle eşleşen yemekleri `alerjen_uyarisi` alanıyla işaretler
+ 
+Değişiklik kaynakta çalıştırılır ve replikaya otomatik aktarılır.
+ 
+## Proje yapısı
+ 
 ```
-
-Replikaya ayrıca uygulamayın; değişiklik replikasyonla geçer. `03` numarası boş bırakılmıştır.
-
-## Sıfırlama
-
-```bash
-docker compose down -v      # container'lar ve TÜM veri silinir
-docker compose up -d        # şema ve örnek veri bugüne göre yeniden kurulur
+├── apache/            Apache yapılandırması
+├── db/init/           Şema, örnek veri, 4. aşama değişikliği
+├── frontend/          HTML, CSS ve JavaScript sayfaları
+├── rapor/rapor.pdf    Dönem ödevi raporu
+├── uygulama/          Django REST Framework API'si (testler: api/tests.py)
+├── .env.example       Ortam değişkenleri örneği
+└── docker-compose.yml
 ```
-
-## Sık sorunlar
-
-**`replica-setup` Exited (1)** — Günlüğe bakın: `docker compose logs replica-setup`. Çoğu zaman
-yarım kalmış bir ilk kurulumdur; `docker compose down -v && docker compose up -d` ile düzelir.
-
-**`bash\r: No such file or directory` ya da `$'\r': command not found`** — Windows'ta Git satır
-sonlarını CRLF'ye çevirmiş. Depodaki `.gitattributes` bunu önler; dosyayı düzenleyicinizde LF olarak
-kaydedin (VS Code sağ alt köşe: CRLF → LF) ve tekrar `docker compose up -d` çalıştırın.
-
-**`port is already allocated`** — Bilgisayarınızda aynı portu kullanan bir program var
-(yerel MySQL, XAMPP, başka bir Redis). Ya o programı kapatın ya da `docker-compose.yml`'de soldaki
-portu değiştirin (ör. `"3317:3306"`). Container'lar arası bağlantı etkilenmez.
-
-**Uygulama veritabanına bağlanamıyor** — Container içinden `localhost:3307` kullanılmaz;
-`mysql-primary:3306` ve `mysql-replica:3306` kullanılır.
-
-**`Authentication plugin 'caching_sha2_password' cannot be loaded`** — MySQL 8.4'ün varsayılan
-kimlik doğrulaması. Sürücünüzün güncel sürümünü kullanın (PHP 7.4+, MySqlConnector, mysql2,
-MySQL Connector/J 8+, mysqlclient).
-
-**Türkçe karakterler bozuk** — Bağlantıda karakter setini `utf8mb4` olarak belirtin.
-
-**Rezervasyon son saati yanlış görünüyor** — MySQL saat dilimi `+03:00` ayarlıdır; uygulama
-container'ında `TZ=Europe/Istanbul` tanımlıdır. Son saat karşılaştırmasını veritabanına bırakın
-(`v_menu_doluluk.rezervasyon_son` ya da yordamın hatası).
-
-**Replikada yeni veri hemen görünmüyor** — Replikasyon eşzamansızdır. Bunun uygulamanızdaki
-etkisini ve çözümünü raporda açıklamanız isteniyor.
+ 
+Teslim aşamaları `asama-1` … `asama-4` etiketleriyle işaretlidir.
+ 
+## Bilinen sınırlar
+ 
+- Testler birim düzeyindedir (veritabanı ve Redis taklit edilir). MySQL replikasyonu ve Redis ile uçtan uca otomatik test yoktur.
+- Uygulama sunucusu hâlâ Django `runserver` ile çalışır; üretim ortamında Gunicorn ve HTTPS ile çalıştırılmalıdır.
+- `docker-compose.yml` içindeki örnek veritabanı şifreleri yalnızca yerel ders ve test ortamı içindir.
+- Ödev kapsamında geliştirildi, üretim ortamı için hazırlanmadı.
